@@ -21,7 +21,7 @@ import { DEFAULT_BACKGROUND_COLOR } from "@/background/color";
 import type { TProject } from "@/project/types";
 import type { MediaType } from "@/media/types";
 import type { MediaTime } from "@/wasm";
-import { HostBridge, readDeclared, type Opened } from "./host-bridge.ts";
+import { HostBridge, portWindow, readDeclared, type Opened } from "./host-bridge.ts";
 import { CutSaveRefusal, CutSession, type LockedTrack } from "./cut-session.ts";
 import { OTIO_MAX_BYTES, OTIO_MIME, mediaUrl } from "./otio.ts";
 import { runInEditor } from "./command-host.ts";
@@ -61,7 +61,8 @@ export class HostMode {
 		const declared = readDeclared(g);
 		if ("refused" in declared) return declared;
 		storageService.holdInMemory();
-		current = new HostMode(new HostBridge(window, declared, { mime: OTIO_MIME, maxBytes: OTIO_MAX_BYTES }, (o) => void current?.open(o)));
+		const win = declared.port ? portWindow(declared.port) : window;
+		current = new HostMode(new HostBridge(win, { app: declared.app, version: declared.version, parent: declared.parent }, { mime: OTIO_MIME, maxBytes: OTIO_MAX_BYTES }, (o) => void current?.open(o)));
 		current.bridge.ready();
 		return current;
 	}

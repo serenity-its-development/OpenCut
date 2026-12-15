@@ -1,7 +1,7 @@
 // Cut's host bridge (files/016, files/989): one declared parent, the session, a save on the opened version, exports beside it, media through the host.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { HostBridge, MEDIUM_MAX_BYTES, plainOrigin, readDeclared, type Opened } from "../src/oneos/host-bridge.ts";
+import { CUT_VERSION, HostBridge, MEDIUM_MAX_BYTES, PORT_PARENT, plainOrigin, portWindow, readDeclared, type Opened } from "../src/oneos/host-bridge.ts";
 
 const HOST = "https://acme.oneos.example";
 const FORMAT = { mime: "application/x-otio+json", maxBytes: 1024 };
@@ -139,6 +139,27 @@ test("the assistant's run (craft:command) of this session is handed to the edito
 	f.bridge.onCommand(() => ({ ok: false, error: "step 1: nope" }));
 	f.from({ type: "craft:command", session: "s1", id: 10, method: "command.batch", params: {} });
 	assert.deepEqual(f.sent.at(-1)!.m, { type: "craft:result", session: "s1", id: 10, ok: false, error: "step 1: nope" });
+});
+
+test("frameless (files/998): a host port carries every message, heard only from that port, as Cut at the worker's version", () => {
+	const { port1, port2 } = new MessageChannel();
+	const declared = readDeclared({ __craftHost: { app: "cut", port: port2 } }) as any;
+	assert.equal(declared.version, CUT_VERSION);
+	assert.equal(declared.parent, PORT_PARENT);
+	assert.match((readDeclared({ __craftHost: { app: "cut", port: {} } }) as any).refused, /^craft-host-port/);
+	assert.match((readDeclared({ __craftHost: { app: "film", port: port2 } }) as any).refused, /^craft-host-undeclared/);
+	const heard: any[] = [];
+	port1.onmessage = (e) => heard.push(e.data);
+	const opened: Opened[] = [];
+	const bridge = new HostBridge(portWindow(declared.port), { app: "cut", version: CUT_VERSION, parent: PORT_PARENT }, FORMAT, (o) => opened.push(o));
+	bridge.ready();
+	port1.postMessage({ type: "craft:open", session: "s1", name: "a.otio", mime: FORMAT.mime, bytes: new Uint8Array([1]).buffer, versionId: "v1", readOnly: false });
+	return new Promise<void>((done) => setTimeout(() => {
+		assert.deepEqual(heard[0], { type: "craft:ready", app: "cut", version: CUT_VERSION });
+		assert.equal(opened.length, 1);
+		port1.close();
+		done();
+	}, 50));
 });
 
 test("a run before the editor can take one is refused by name, never left unanswered", () => {

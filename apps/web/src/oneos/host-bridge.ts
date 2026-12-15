@@ -1,6 +1,10 @@
 /**
  * The OneOS host bridge for Cut (doctrine files/016, files/989): `postMessage` to the ONE parent the frame page declared.
  *
+ * FRAMELESS (files/998, Mona 2026-12-04): the Craft window mounts Cut in itself and sets `globalThis.__craftHost = {port, canvas, libs,
+ * app}`, `port` one end of a MessageChannel only the host holds (craft-mount.ts; the forks' carrier.rs). Then every craft:* message goes
+ * over that port and needs no origin check (`portWindow`); the messages are the same as below.
+ *
  * The frame page's loader sets `globalThis.__craftHost = {app, version, parent}`; the editor lives on its own origin, so the parent is a
  * DIFFERENT origin. Messages go to that origin only, and only that window on that origin is heard; a message of another session, of a
  * wrong shape, or over the bound is dropped.
@@ -61,10 +65,40 @@ export function plainOrigin(v: unknown): v is string {
 	return m[1] === "https" || host === "localhost" || host === "127.0.0.1";
 }
 
+/** Cut's build version, as the worker's registry states it (runtimes/cf/worker/src/craft_frame.rs `cut`); said in `craft:ready` when frameless. */
+export const CUT_VERSION = "0.1.0";
+/** The `parent` a port-declared host stands under (no origin: the port is the host's alone). */
+export const PORT_PARENT = "port:";
+
+interface PortLike {
+	postMessage(message: unknown, transfer?: Transferable[]): void;
+	addEventListener(type: "message", listener: (e: { data: unknown }) => void): void;
+	start?(): void;
+}
+const isPort = (v: unknown): v is PortLike =>
+	!!v && typeof (v as PortLike).postMessage === "function" && typeof (v as PortLike).addEventListener === "function";
+
+/** The bridge's window over the host's port: what is said goes on the port, and only the port is heard (as the declared parent). */
+export function portWindow(port: PortLike): BridgeWindow {
+	const parent = { postMessage: (message: unknown, _origin: string, transfer?: Transferable[]) => port.postMessage(message, transfer ?? []) };
+	return {
+		parent,
+		addEventListener(_type, listener) {
+			port.addEventListener("message", (e) => listener({ origin: PORT_PARENT, source: parent, data: e.data }));
+			port.start?.();
+		},
+	};
+}
+
 /** What the page declared, or the reason there is no bridge (said by name; there is no default parent). */
-export function readDeclared(g: { __craftHost?: unknown }): HostDeclared | { refused: string } {
+export function readDeclared(g: { __craftHost?: unknown }): (HostDeclared & { port?: PortLike }) | { refused: string } {
 	const d = g.__craftHost as Record<string, unknown> | undefined;
 	if (!d || typeof d !== "object") return { refused: "craft-host-undeclared: the frame page declared no host" };
+	if (d.port !== undefined) {
+		if (!isPort(d.port)) return { refused: "craft-host-port: the declared port is not a message port" };
+		if (d.app !== "cut") return { refused: `craft-host-undeclared: the host mounted '${String(d.app)}', not cut` };
+		return { app: "cut", version: CUT_VERSION, parent: PORT_PARENT, port: d.port };
+	}
 	if (!plainOrigin(d.parent)) return { refused: "craft-host-origin: the declared parent is not a plain https origin" };
 	if (typeof d.app !== "string" || !d.app || typeof d.version !== "string" || !d.version) return { refused: "craft-host-undeclared: the frame page states no app or version" };
 	return { app: d.app, version: d.version, parent: d.parent };
