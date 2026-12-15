@@ -12,6 +12,7 @@
  */
 import { EditorCore } from "@/core";
 import { storageService } from "@/services/storage/service";
+import { setHostFonts } from "@/fonts/google-fonts";
 import { processMediaAssets } from "@/media/processing";
 import { buildElementFromMedia } from "@/timeline/element-utils";
 import { CURRENT_PROJECT_VERSION } from "@/services/storage/migrations";
@@ -63,7 +64,9 @@ export class HostMode {
 		storageService.holdInMemory();
 		const win = declared.port ? portWindow(declared.port) : window;
 		current = new HostMode(new HostBridge(win, { app: declared.app, version: declared.version, parent: declared.parent }, { mime: OTIO_MIME, maxBytes: OTIO_MAX_BYTES }, (o) => void current?.open(o)));
-		current.bridge.ready();
+		const bridge = current.bridge;
+		setHostFonts((family, weights) => bridge.font(family, weights));
+		bridge.ready();
 		return current;
 	}
 

@@ -122,6 +122,32 @@ test("a medium the host refuses comes back refused by name; one of another versi
 	assert.ok(MEDIUM_MAX_BYTES >= 1024 * 1024 * 1024);
 });
 
+test("a Google font is asked of the host (craft:font:need) and its faces come back as bytes; a wrong answer, a refusal or a reopen is refused by name", async () => {
+	const f = frame();
+	assert.equal((await f.bridge.font("Lobster", [400]) as any).code, "craft-nothing-open");
+	open(f);
+	assert.equal((await f.bridge.font("Lobster", [1, 2, 3, 4, 5, 6, 7]) as any).code, "font-ask-unbounded");
+	assert.equal(f.sent.filter((s) => s.m.type === "craft:font:need").length, 0, "nothing was asked");
+	const p = f.bridge.font("Lobster", [400, 700]);
+	const ask = f.sent.at(-1)!;
+	assert.deepEqual({ ...ask.m, id: "" }, { type: "craft:font:need", session: "s1", id: "", family: "Lobster", weights: [400, 700] });
+	const face = { weight: "400", style: "normal", unicodeRange: "U+0000-00FF", bytes: new Uint8Array([1, 2]).buffer };
+	f.from({ type: "craft:font:data", session: "s1", id: ask.m.id, family: "Arial", faces: [face] }); // another family: not this ask
+	f.from({ type: "craft:font:data", session: "s2", id: ask.m.id, family: "Lobster", faces: [face] }); // another session
+	f.from({ type: "craft:font:data", session: "s1", id: ask.m.id, family: "Lobster", faces: [face] });
+	const got = await p;
+	assert.ok(got.ok && got.faces.length === 1 && got.faces[0].weight === "400");
+	const q = f.bridge.font("Lobster", [400]);
+	f.from({ type: "craft:font:data", session: "s1", id: f.sent.at(-1)!.m.id, family: "Lobster", faces: [{ ...face, bytes: "AAAA" }] });
+	assert.equal((await q as any).code, "font-unreadable");
+	const r = f.bridge.font("Lobster", [400]);
+	f.from({ type: "craft:font:data", session: "s1", id: f.sent.at(-1)!.m.id, family: "Lobster", code: "font-unavailable", reason: "no font named" });
+	assert.deepEqual(await r, { ok: false, code: "font-unavailable", reason: "no font named" });
+	const s = f.bridge.font("Lobster", [400]);
+	open(f);
+	assert.equal((await s as any).code, "craft-reopened");
+});
+
 test("the assistant's run (craft:command) of this session is handed to the editor and answered craft:result; any other method is answered refused", () => {
 	const f = frame();
 	open(f);

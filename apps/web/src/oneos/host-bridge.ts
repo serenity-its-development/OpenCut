@@ -21,6 +21,9 @@
  * - `craft:medium:need {session, id, url}` (to the parent): the bytes of a medium the project uses, named by its OneOS reference
  *   `oneos:file/<file id>?version=<version>` (files/989). The host reads it as the person, through the storage proxy, and answers
  *   `craft:medium:data {session, id, url, name, mime, bytes, versionId}` (that exact version) or `{session, id, url, code, reason}`.
+ * - `craft:font:need {session, id, family, weights}` (to the parent): a Google font the editor does not ship (the window's CSP admits no
+ *   remote font). The host fetches it through `craft.fonts.fetch` and answers `craft:font:data {session, id, family, faces: [{weight,
+ *   style, unicodeRange, bytes}]}` or `{session, id, family, code, reason}`; the faces become `FontFace`s from bytes (no network load).
  *
  * There is no network call here: the bytes arrive and leave only as these messages.
  */
@@ -32,6 +35,14 @@ export const MEDIUM_MAX_BYTES = 2 * 1024 * 1024 * 1024 - 1;
 export type CommandAnswer = { ok: true; result: unknown } | { ok: false; error: string };
 
 export type MediumAnswer = { ok: true; name: string; mime: string; bytes: Uint8Array<ArrayBuffer>; versionId: string } | { ok: false; code: string; reason: string };
+
+/** The most weights one font ask names (craft.fonts.fetch's bound), the most faces and bytes a face its answer may carry. */
+export const FONT_MAX_WEIGHTS = 6;
+export const FONT_MAX_FACES = 12;
+export const FONT_FACE_MAX_BYTES = 4 * 1024 * 1024;
+
+export interface FontFaceBytes { weight: string; style: string; unicodeRange: string; bytes: ArrayBuffer }
+export type FontAnswer = { ok: true; faces: FontFaceBytes[] } | { ok: false; code: string; reason: string };
 
 
 export interface HostDeclared {
@@ -110,6 +121,8 @@ export class HostBridge {
 	private saving: { resolve: (a: SaveAnswer) => void; saveAs: boolean } | null = null;
 	private readonly media = new Map<string, { url: string; version: string; resolve: (a: MediumAnswer) => void }>();
 	private nextMedium = 0;
+	private readonly fonts = new Map<string, { family: string; resolve: (a: FontAnswer) => void }>();
+	private nextFont = 0;
 	private runner: ((params: unknown) => CommandAnswer) | null = null;
 	private readonly win: BridgeWindow;
 	private readonly declared: HostDeclared;
@@ -181,6 +194,21 @@ export class HostBridge {
 		});
 	}
 
+	/** A Google font family's faces, asked of the host (the frame fetches nothing); refused here, unasked, when nothing is open or the ask is over its bound. */
+	font(family: string, weights: number[]): Promise<FontAnswer> {
+		const o = this.opened;
+		if (!o) return Promise.resolve({ ok: false, code: "craft-nothing-open", reason: "no file is open from the host" });
+		if (!family || family.length > 64 || weights.length > FONT_MAX_WEIGHTS || !weights.every((w) => Number.isInteger(w))) {
+			return Promise.resolve({ ok: false, code: "font-ask-unbounded", reason: `a font ask names one family (<=64 chars) and at most ${FONT_MAX_WEIGHTS} whole weights` });
+		}
+		this.nextFont += 1;
+		const id = `f${this.nextFont}`;
+		return new Promise((resolve) => {
+			this.fonts.set(id, { family, resolve });
+			this.post({ type: "craft:font:need", session: o.session, id, family, weights });
+		});
+	}
+
 	private post(message: Record<string, unknown>, transfer?: Transferable[]): void {
 		this.win.parent?.postMessage(message, this.declared.parent, transfer);
 	}
@@ -198,6 +226,8 @@ export class HostBridge {
 			// A medium asked of an earlier open is never answered into this one.
 			for (const w of this.media.values()) w.resolve({ ok: false, code: "craft-reopened", reason: "another file was opened" });
 			this.media.clear();
+			for (const w of this.fonts.values()) w.resolve({ ok: false, code: "craft-reopened", reason: "another file was opened" });
+			this.fonts.clear();
 			this.onOpen(this.opened);
 			return;
 		}
@@ -228,6 +258,24 @@ export class HostBridge {
 				w.resolve({ ok: false, code: "media-version-mismatch", reason: `the host read version ${String(m.versionId)}, not ${w.version}` });
 			} else {
 				w.resolve({ ok: true, name: m.name, mime: m.mime, bytes: new Uint8Array(m.bytes), versionId: w.version });
+			}
+			return;
+		}
+		if (m.type === "craft:font:data") {
+			const w = typeof m.id === "string" ? this.fonts.get(m.id) : undefined;
+			if (!w || m.family !== w.family) return;
+			this.fonts.delete(m.id as string);
+			const str = (v: unknown) => typeof v === "string" && v.length <= 512;
+			const faces = m.faces as unknown[];
+			if (typeof m.code === "string") {
+				w.resolve({ ok: false, code: m.code, reason: typeof m.reason === "string" ? m.reason : m.code });
+			} else if (!Array.isArray(faces) || faces.length === 0 || faces.length > FONT_MAX_FACES || !faces.every((f) => {
+				const x = f as Record<string, unknown> | null;
+				return !!x && str(x.weight) && str(x.style) && str(x.unicodeRange) && x.bytes instanceof ArrayBuffer && x.bytes.byteLength > 0 && x.bytes.byteLength <= FONT_FACE_MAX_BYTES;
+			})) {
+				w.resolve({ ok: false, code: "font-unreadable", reason: `the host's answer for ${w.family} is not a set of font faces` });
+			} else {
+				w.resolve({ ok: true, faces: faces as FontFaceBytes[] });
 			}
 			return;
 		}
