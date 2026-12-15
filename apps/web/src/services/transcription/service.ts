@@ -111,9 +111,10 @@ class TranscriptionService {
 			throw new Error(`Unknown model: ${modelId}`);
 		}
 
-		this.worker = new Worker(new URL("./worker.ts", import.meta.url), {
-			type: "module",
-		});
+		const libs = (globalThis as { __craftHost?: { libs?: string } }).__craftHost?.libs;
+		this.worker = libs
+			? await frameWorker(libs)
+			: new Worker(new URL("./worker.ts", import.meta.url), { type: "module" });
 
 		return new Promise((resolve, reject) => {
 			if (!this.worker) {
@@ -181,6 +182,21 @@ class TranscriptionService {
 		this.isInitializing = false;
 		this.currentModelId = null;
 	}
+}
+
+/**
+ * In the OneOS Craft window: the worker built beside Cut (oneos-frame/build.mjs) started from a blob URL (a worker cannot start from
+ * another origin; the window's CSP allows blob: workers), told the shell folder it loads its model and runtime from.
+ */
+async function frameWorker(libs: string): Promise<Worker> {
+	const r = await fetch(`${libs}transcribe-worker.js`);
+	if (!r.ok) throw new Error(`the transcription worker did not load (${r.status})`);
+	const url = URL.createObjectURL(
+		new Blob([`globalThis.__cutLibs=${JSON.stringify(libs)};\n`, await r.text()], { type: "text/javascript" }),
+	);
+	const worker = new Worker(url, { type: "module" });
+	worker.addEventListener("message", () => URL.revokeObjectURL(url), { once: true });
+	return worker;
 }
 
 export const transcriptionService = new TranscriptionService();

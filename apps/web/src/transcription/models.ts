@@ -3,7 +3,7 @@ import type {
 	TranscriptionModelId,
 } from "./types";
 
-export const TRANSCRIPTION_MODELS: TranscriptionModel[] = [
+const ALL_MODELS: TranscriptionModel[] = [
 	{
 		id: "whisper-tiny",
 		name: "Tiny",
@@ -30,5 +30,12 @@ export const TRANSCRIPTION_MODELS: TranscriptionModel[] = [
 	},
 ];
 
+// In the OneOS Craft window only the model built beside Cut is offered (oneos-frame/build.mjs): nothing is fetched from anywhere else.
+const SHIPPED = process.env.CUT_SHIPPED_MODEL as TranscriptionModelId | undefined;
+
+export const TRANSCRIPTION_MODELS: TranscriptionModel[] = SHIPPED
+	? ALL_MODELS.filter((m) => m.id === SHIPPED)
+	: ALL_MODELS;
+
 export const DEFAULT_TRANSCRIPTION_MODEL: TranscriptionModelId =
-	"whisper-small";
+	SHIPPED ?? "whisper-small";

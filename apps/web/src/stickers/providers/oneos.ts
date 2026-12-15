@@ -17,7 +17,7 @@ import type {
 
 export const ONEOS_PROVIDER_ID = "oneos";
 /** Where the set's bytes are in Cut's bundle. */
-export const ONEOS_STICKER_BASE = "/stickers/oneos";
+export const ONEOS_STICKER_BASE = `${(globalThis as { __craftHost?: { libs?: string } }).__craftHost?.libs ?? "/"}stickers/oneos`;
 /** Every sticker of the set is square, this many units a side (the set's `size`). */
 export const ONEOS_STICKER_SIZE = 128;
 const ID = /^(noto|solar|fluent-color)\/[a-z0-9]+(?:-[a-z0-9]+)*$/;

@@ -2,8 +2,10 @@ import type { FontAtlas } from "@/fonts/types";
 import { SYSTEM_FONTS } from "@/fonts/system-fonts";
 
 const GOOGLE_FONTS_CSS = "https://fonts.googleapis.com/css2";
-const FONT_ATLAS_PATH = "/fonts/font-atlas.json";
-const FONT_CHUNK_PATH_PREFIX = "/fonts/font-chunk-";
+// In a OneOS Craft window the bundle's files are under its libs dir (craft-mount.ts), not at the page origin.
+const BASE = (globalThis as { __craftHost?: { libs?: string } }).__craftHost?.libs ?? "/";
+const FONT_ATLAS_PATH = `${BASE}fonts/font-atlas.json`;
+const FONT_CHUNK_PATH_PREFIX = `${BASE}fonts/font-chunk-`;
 
 const fullLoaded = new Set<string>();
 

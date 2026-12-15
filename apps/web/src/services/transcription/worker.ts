@@ -1,4 +1,5 @@
 import {
+	env,
 	pipeline,
 	type AutomaticSpeechRecognitionPipeline,
 	type AutomaticSpeechRecognitionOutput,
@@ -26,6 +27,38 @@ export type WorkerResponse =
 	  }
 	| { type: "transcribe-error"; error: string }
 	| { type: "cancelled" };
+
+/**
+ * In the OneOS Craft window (oneos-frame/build.mjs) the worker is started from a blob with `__cutLibs`, the shell folder it was built
+ * into: the model and onnxruntime's wasm come from there and nowhere else (the window's CSP names only that). A file shipped gzipped
+ * (over the static-asset cap) is inflated here, through transformers' custom cache.
+ */
+declare const __CUT_GZIPPED__: string[] | undefined;
+const frameLibs = (globalThis as { __cutLibs?: string }).__cutLibs;
+if (frameLibs) {
+	const models = `${frameLibs}models/`;
+	const gzipped = new Set(typeof __CUT_GZIPPED__ === "undefined" ? [] : __CUT_GZIPPED__);
+	env.allowRemoteModels = false;
+	env.allowLocalModels = true;
+	env.localModelPath = models;
+	env.useBrowserCache = false;
+	env.useCustomCache = true;
+	env.customCache = {
+		async match(key: string) {
+			const name = key.startsWith(models) ? key.slice(models.length) : "";
+			if (!gzipped.has(name)) return undefined;
+			const r = await fetch(`${key}.gz`);
+			if (!r.ok || !r.body) return undefined;
+			return new Response(r.body.pipeThrough(new DecompressionStream("gzip")), { headers: { "content-type": "application/octet-stream" } });
+		},
+		async put() {},
+	};
+	const wasm = env.backends.onnx.wasm;
+	if (wasm) {
+		wasm.wasmPaths = frameLibs;
+		wasm.numThreads = 1; // its threads are workers from its own URL, which a cross-origin page cannot start
+	}
+}
 
 let transcriber: AutomaticSpeechRecognitionPipeline | null = null;
 let cancelled = false;
@@ -58,7 +91,8 @@ async function handleInit({ modelId }: { modelId: string }) {
 
 	try {
 		transcriber = (await pipeline("automatic-speech-recognition", modelId, {
-			dtype: "q4",
+			// OneOS frame: the shipped model's decoder is its q8 file (oneos-frame/build.mjs)
+			dtype: frameLibs ? { encoder_model: "q4", decoder_model_merged: "q8" } : "q4",
 			device: "auto",
 			progress_callback: (progressInfo: {
 				status?: string;
