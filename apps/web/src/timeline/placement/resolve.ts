@@ -4,7 +4,7 @@ import {
 	getHighestInsertIndexForTrack,
 	resolvePreferredNewTrackPlacement,
 } from "./insert-index";
-import { getTrackTypeForElementType } from "./compatibility";
+import { canElementGoOnTrack, getTrackTypeForElementType } from "./compatibility";
 import { enforceMainTrackStart } from "./main-track";
 import { canPlaceTimeSpansOnTrack } from "./overlap";
 import type {
@@ -153,7 +153,12 @@ export function resolveTrackPlacement({
 		}
 
 		const track = orderedTracks[trackIndex];
-		if (track.type !== trackType) {
+		// OneOS (files/989): an element goes on any track it may go on (a text element on a caption track), not only its own type's.
+		const fits =
+			"trackType" in placement
+				? track.type === trackType
+				: canElementGoOnTrack({ elementType: placement.elementType, trackType: track.type });
+		if (!fits) {
 			return null;
 		}
 

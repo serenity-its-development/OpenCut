@@ -254,6 +254,15 @@ function buildSceneTracks({
 }
 
 describe("resolveTrackPlacement", () => {
+	// rules: files/989 (a transcription's captions go on a caption track)
+	test("explicit places a text element on a caption track", () => {
+		const caption = { ...buildTrack({ id: "cap-1", type: "text" }), type: "caption" } as unknown as OverlayTrack;
+		const tracks = buildSceneTracks({ overlay: [caption] });
+		const at = { tracks, timeSpans: [buildTimeSpan({ startTime: 0, duration: 3 })], strategy: { type: "explicit", trackId: "cap-1" } } as const;
+		expect(resolveTrackPlacement({ ...at, elementType: "text" })).toMatchObject({ kind: "existingTrack", trackId: "cap-1" });
+		expect(resolveTrackPlacement({ ...at, elementType: "video" })).toBeNull();
+	});
+
 	test("explicit returns the requested compatible track", () => {
 		const tracks = buildSceneTracks({
 			overlay: [buildTrack({ id: "text-1", type: "text" })],
