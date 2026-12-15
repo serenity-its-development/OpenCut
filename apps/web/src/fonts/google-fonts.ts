@@ -3,15 +3,28 @@ import { SYSTEM_FONTS } from "@/fonts/system-fonts";
 
 const GOOGLE_FONTS_CSS = "https://fonts.googleapis.com/css2";
 // In a OneOS Craft window the bundle's files are under its libs dir (craft-mount.ts), not at the page origin.
-const BASE = (globalThis as { __craftHost?: { libs?: string } }).__craftHost?.libs ?? "/";
+const BASE =
+	(globalThis as { __craftHost?: { libs?: string } }).__craftHost?.libs ?? "/";
 const FONT_ATLAS_PATH = `${BASE}fonts/font-atlas.json`;
-const FONT_CHUNK_PATH_PREFIX = `${BASE}fonts/font-chunk-`;
+export const FONT_CHUNK_PATH_PREFIX =`${BASE}fonts/font-chunk-`;
 
 const fullLoaded = new Set<string>();
 
 /** The faces of a family, as a OneOS host answers them (host-mode.ts sets it); null in a plain OpenCut window. */
-export type HostFonts = (family: string, weights: number[]) => Promise<
-	{ ok: true; faces: { weight: string; style: string; unicodeRange: string; bytes: ArrayBuffer }[] } | { ok: false; code: string; reason: string }
+export type HostFonts = (
+	family: string,
+	weights: number[],
+) => Promise<
+	| {
+			ok: true;
+			faces: {
+				weight: string;
+				style: string;
+				unicodeRange: string;
+				bytes: ArrayBuffer;
+			}[];
+	  }
+	| { ok: false; code: string; reason: string }
 >;
 let hostFonts: HostFonts | null = null;
 export function setHostFonts(source: HostFonts | null): void {
@@ -19,7 +32,11 @@ export function setHostFonts(source: HostFonts | null): void {
 }
 
 /** Hosted: the window's CSP admits no remote stylesheet or font, so the faces come as bytes from the host and become FontFaces (no network load). */
-async function loadHostedFont(source: HostFonts, family: string, weights: number[]): Promise<void> {
+async function loadHostedFont(
+	source: HostFonts,
+	family: string,
+	weights: number[],
+): Promise<void> {
 	const got = await source(family, weights);
 	if (!got.ok) {
 		console.warn(`font ${family}: ${got.code}: ${got.reason}`);
@@ -27,7 +44,11 @@ async function loadHostedFont(source: HostFonts, family: string, weights: number
 	}
 	await Promise.all(
 		got.faces.map(async (f) => {
-			const face = new FontFace(family, f.bytes, { weight: f.weight, style: f.style, ...(f.unicodeRange ? { unicodeRange: f.unicodeRange } : {}) });
+			const face = new FontFace(family, f.bytes, {
+				weight: f.weight,
+				style: f.style,
+				...(f.unicodeRange ? { unicodeRange: f.unicodeRange } : {}),
+			});
 			document.fonts.add(await face.load());
 		}),
 	);
